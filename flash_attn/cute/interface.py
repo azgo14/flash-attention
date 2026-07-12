@@ -526,13 +526,18 @@ def _flash_attn_fwd(
     fwd_cfg = FwdConfig(128, 128, True, True)  # default
     if tile_mn is None:
         if arch // 10 == 12:
-            # SM120 tile sizes tuned for 99 KB SMEM capacity:
-            # D<=64:  128x128 → 48 KB (good occupancy)
-            # D>64:   128x64  → 64 KB (128x128 would use 96 KB, hurting occupancy)
+            # SM120 launch-safe tiles for packet / haishare SMEM:
+            # upstream can_implement Q+K+V underestimates real kernel SMEM, so
+            # 128x64 fails launch for D>=128. Empirically on RTX PRO 6000:
+            #   D<=64:  128x128
+            #   D<=128: 64x64
+            #   D>128:  64x16   (Ideogram head_dim=256)
             if head_dim <= 64:
                 fwd_cfg = FwdConfig(128, 128, True, True)
+            elif head_dim <= 128:
+                fwd_cfg = FwdConfig(64, 64, True, True)
             else:
-                fwd_cfg = FwdConfig(128, 64, True, True)
+                fwd_cfg = FwdConfig(64, 16, True, True)
         elif arch // 10 == 8:
             fwd_cfg = FwdConfig(128, 64, True, True)  # SM80, should tune
         elif arch // 10 == 9:
